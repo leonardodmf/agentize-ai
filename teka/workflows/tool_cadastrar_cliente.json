@@ -1,0 +1,411 @@
+{
+  "name": "Teka — tool: cadastrar_cliente",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "nome",
+              "type": "string"
+            },
+            {
+              "name": "cpf",
+              "type": "string"
+            },
+            {
+              "name": "telefone",
+              "type": "string"
+            },
+            {
+              "name": "id_planilha",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "0ac3d400-0686-49ad-ae4f-19a6eb8d5bab",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "clientes"
+        },
+        "options": {}
+      },
+      "id": "23c07e5d-76c7-461e-88c8-17d3174d52d4",
+      "name": "Ler Clientes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        250,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const soDigitos = s => String(s ?? '').replace(/\\D/g, '');\n// Chave de comparação: DDD + 8 últimos dígitos (resolve o nono dígito e o 55)\nconst chaveFone = t => {\n  let d = soDigitos(t);\n  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);\n  if (d.length < 10) return null;\n  return d.slice(0, 2) + d.slice(-8);\n};\n\nconst ent = $('Entrada').first().json;\nconst lidas = $input.all().map(i => i.json);\nconst falha = (codigo, mensagem, recuperavel = true) =>\n  [{ json: { acao: 'nada', resposta: { ok: false, erro: { codigo, mensagem, recuperavel } } } }];\nif (lidas.some(r => r.error)) return falha('ERRO_PLANILHA', 'Não consegui ler a planilha de clientes.', false);\n\nconst nome = String(ent.nome || '').replace(/\\s+/g, ' ').trim();\nif (nome.split(' ').length < 2) return falha('NOME_INCOMPLETO', 'Preciso do nome completo (nome e sobrenome).');\n\nconst cpf = soDigitos(ent.cpf);\nconst cpfValido = c => {\n  if (!/^\\d{11}$/.test(c) || /^(\\d)\\1{10}$/.test(c)) return false;\n  const dv = (base, peso) => {\n    let s = 0;\n    for (let i = 0; i < base.length; i++) s += Number(base[i]) * (peso - i);\n    const r = (s * 10) % 11;\n    return r === 10 ? 0 : r;\n  };\n  return dv(c.slice(0, 9), 10) === Number(c[9]) && dv(c.slice(0, 10), 11) === Number(c[10]);\n};\nif (!cpfValido(cpf)) return falha('CPF_INVALIDO', 'O CPF informado não é válido. Peça para a cliente conferir.');\n\nlet fone = soDigitos(ent.telefone);\nif (fone && !fone.startsWith('55') && (fone.length === 10 || fone.length === 11)) fone = '55' + fone;\n\nconst linhas = lidas.filter(r => r['ID']);\nconst existente = linhas.find(r => soDigitos(r['CPF']) === cpf);\nif (existente) {\n  const foneExistente = soDigitos(existente['Telefone']);\n  if (!foneExistente && fone) {\n    // CPF já cadastrado sem telefone: vincula o número atual\n    return [{ json: {\n      acao: 'vincular',\n      linha: { 'ID': existente['ID'], 'Telefone': fone },\n      resposta: { ok: true, dados: { id: existente['ID'], ja_existia: true, telefone_vinculado: true },\n                  mensagem: 'Cliente já tinha cadastro; telefone vinculado.' }\n    }}];\n  }\n  return [{ json: {\n    acao: 'nada',\n    resposta: { ok: true,\n                dados: { id: existente['ID'], ja_existia: true,\n                         telefone_diferente: !!foneExistente && chaveFone(foneExistente) !== chaveFone(fone) },\n                mensagem: 'Cliente já cadastrada com esse CPF.' }\n  }}];\n}\n\nconst maior = linhas.reduce((m, r) => {\n  const x = String(r['ID']).match(/^CLI-?(\\d+)$/i);\n  return x ? Math.max(m, Number(x[1])) : m;\n}, 0);\nconst id = 'CLI' + String(maior + 1).padStart(3, '0');\nconst hoje = new Date(Date.now() - 3 * 36e5);\nconst dataBR = `${String(hoje.getUTCDate()).padStart(2, '0')}/${String(hoje.getUTCMonth() + 1).padStart(2, '0')}/${hoje.getUTCFullYear()}`;\nconst cpfFmt = `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`;\nreturn [{ json: {\n  acao: 'criar',\n  linha: { 'ID': id, 'Nome Completo': nome, 'CPF': cpfFmt, 'Telefone': fone,\n           'Data Cadastro': dataBR, 'Origem': 'Teka' },\n  resposta: { ok: true, dados: { id, ja_existia: false }, mensagem: 'Cliente cadastrada.' }\n}}];"
+      },
+      "id": "92eccc81-0056-4b8b-acf6-060cd00e77bc",
+      "name": "Validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "e967370b-0edb-47f3-a2b4-82dccf9692f8",
+              "leftValue": "={{ $json.acao === 'criar' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "19abe185-ea53-4d63-a635-02294b3cf1cc",
+      "name": "Criar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        750,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "e3a1db81-569b-4635-87ff-680b3ecd526c",
+              "leftValue": "={{ $json.acao === 'vincular' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d78df010-8f90-49f5-a5da-dd089f188163",
+      "name": "Vincular telefone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        750,
+        450
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('Validar').first().json.linha }];"
+      },
+      "id": "002ecf9e-9045-4c3e-b577-94d56bb8d11e",
+      "name": "Linha Nova",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "clientes"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "a36e5cd7-8832-4279-a92f-8f19ec60a7ce",
+      "name": "Gravar Cliente",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        100
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('Validar').first().json.linha }];"
+      },
+      "id": "3e46b55b-dfeb-44ad-98ad-101dfcb04d7f",
+      "name": "Linha Telefone",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "clientes"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "9f7223fb-874a-45c8-b549-1f83ad288b69",
+      "name": "Gravar Telefone",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        350
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nif (r && r.error) {\n  return [{ json: { ok: false, erro: { codigo: 'ERRO_PLANILHA', mensagem: 'Não consegui gravar na planilha.', recuperavel: false } } }];\n}\nreturn [{ json: $('Validar').first().json.resposta }];"
+      },
+      "id": "7e9320f7-87c0-4c88-94fa-90376991e38e",
+      "name": "Confirmar Cadastro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nif (r && r.error) {\n  return [{ json: { ok: false, erro: { codigo: 'ERRO_PLANILHA', mensagem: 'Não consegui gravar na planilha.', recuperavel: false } } }];\n}\nreturn [{ json: $('Validar').first().json.resposta }];"
+      },
+      "id": "d5368173-2aac-457b-885e-75f48898d11f",
+      "name": "Confirmar Vínculo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('Validar').first().json.resposta }];"
+      },
+      "id": "64f40094-4f07-4766-965c-7bca87235ddd",
+      "name": "Responder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler Clientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Clientes": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "Criar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar?": {
+      "main": [
+        [
+          {
+            "node": "Linha Nova",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Vincular telefone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Linha Nova": {
+      "main": [
+        [
+          {
+            "node": "Gravar Cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar Cliente": {
+      "main": [
+        [
+          {
+            "node": "Confirmar Cadastro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vincular telefone?": {
+      "main": [
+        [
+          {
+            "node": "Linha Telefone",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Linha Telefone": {
+      "main": [
+        [
+          {
+            "node": "Gravar Telefone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar Telefone": {
+      "main": [
+        [
+          {
+            "node": "Confirmar Vínculo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "errorWorkflow": "ID_WF_CORE_ERROS"
+  },
+  "pinData": {},
+  "tags": []
+}

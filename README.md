@@ -21,6 +21,9 @@ Status: v1 funcionou em uso real; v3 (contas a pagar completo, caixa, áudio) em
 Recepcionista virtual da clínica no WhatsApp: atende pacientes, informa procedimentos e valores, cadastra, agenda, envia lembretes, confirma presença, faz triagem de intercorrências e chama a proprietária quando necessário. Compartilha a Base Clínica (clientes e procedimentos) com a Taya.
 
 - Especificação da v3: [`teka/arquitetura-v3.md`](teka/arquitetura-v3.md)
+- Arquitetura migrável (prompts, ferramentas, log e custo): [`teka/guia-arquitetura-migravel.md`](teka/guia-arquitetura-migravel.md)
+- Contratos das ferramentas: [`teka/contratos-ferramentas.md`](teka/contratos-ferramentas.md)
+- Workflows n8n (com placeholders) e SQL: `teka/workflows/`, `teka/sql/`
 
 Status: v2 testada parcialmente; v3 em especificação (núcleo, áudio, agenda, lembretes).
 
@@ -39,7 +42,7 @@ n8n · Evolution API (WhatsApp) · DeepSeek / Gemini · Groq Whisper · Redis e 
 ```
 docs/        case studies
 taya/        especificação e modelos da Taya
-teka/        especificação e modelos da Teka
+teka/        especificação, workflows n8n e SQL da Teka
 ```
 
 ## Segurança

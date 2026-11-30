@@ -1,0 +1,165 @@
+{
+  "name": "Agentize — core: log",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "agente",
+              "type": "string"
+            },
+            {
+              "name": "tenant",
+              "type": "string"
+            },
+            {
+              "name": "cliente_id",
+              "type": "string"
+            },
+            {
+              "name": "telefone",
+              "type": "string"
+            },
+            {
+              "name": "direcao",
+              "type": "string"
+            },
+            {
+              "name": "tipo",
+              "type": "string"
+            },
+            {
+              "name": "mensagem",
+              "type": "string"
+            },
+            {
+              "name": "ferramenta_chamada",
+              "type": "string"
+            },
+            {
+              "name": "tokens_entrada",
+              "type": "number"
+            },
+            {
+              "name": "tokens_saida",
+              "type": "number"
+            },
+            {
+              "name": "modelo",
+              "type": "string"
+            },
+            {
+              "name": "prompt_versao",
+              "type": "number"
+            },
+            {
+              "name": "erro",
+              "type": "string"
+            },
+            {
+              "name": "execution_id",
+              "type": "string"
+            },
+            {
+              "name": "workflow",
+              "type": "string"
+            },
+            {
+              "name": "message_id",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "d16d7bfd-39ad-4412-bac9-20dacb842a91",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normaliza e limita tamanhos. Nunca lança erro: log não pode derrubar nada.\nconst corta = (s, n) => (s === null || s === undefined || s === '') ? null : String(s).slice(0, n);\nconst num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Math.round(Number(v));\nconst direcoes = ['entrada', 'saida', 'erro'];\nreturn $input.all().map(i => {\n  const d = i.json || {};\n  return { json: {\n    agente: corta(d.agente, 40) || 'desconhecido',\n    tenant: corta(d.tenant, 60),\n    cliente_id: corta(d.cliente_id, 40),\n    telefone: corta(d.telefone, 30),\n    direcao: direcoes.includes(d.direcao) ? d.direcao : 'erro',\n    tipo: corta(d.tipo, 20),\n    mensagem: corta(d.mensagem, 8000),\n    ferramenta_chamada: corta(d.ferramenta_chamada, 500),\n    tokens_entrada: num(d.tokens_entrada),\n    tokens_saida: num(d.tokens_saida),\n    modelo: corta(d.modelo, 80),\n    prompt_versao: num(d.prompt_versao),\n    erro: corta(d.erro, 4000),\n    execution_id: corta(d.execution_id, 40),\n    workflow: corta(d.workflow, 120),\n    message_id: corta(d.message_id, 120)\n  }};\n});"
+      },
+      "id": "0c53e8a2-29a9-4c16-b92e-83ecf485b70d",
+      "name": "Preparar Registro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": {
+          "__rl": true,
+          "mode": "name",
+          "value": "agentize"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "name",
+          "value": "log_conversas"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "332b6ed8-54fa-43ec-93cb-6a2942600f02",
+      "name": "Gravar no Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CRED_POSTGRES",
+          "name": "Postgres Agentize"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Preparar Registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Registro": {
+      "main": [
+        [
+          {
+            "node": "Gravar no Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "tags": []
+}

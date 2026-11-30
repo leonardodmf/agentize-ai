@@ -1,0 +1,264 @@
+{
+  "name": "Teka — contexto",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "telefone",
+              "type": "string"
+            },
+            {
+              "name": "id_planilha",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "86892e2b-7206-4ff9-b604-f4dd677cd0b8",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WF_TOOL_BUSCAR_CLIENTE"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefone": "={{ $('Entrada').first().json.telefone }}",
+            "nome": "",
+            "id_planilha": "={{ $('Entrada').first().json.id_planilha }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "nome",
+              "displayName": "nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "id_planilha",
+              "displayName": "id_planilha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "8a3d1f36-783b-4dd3-a52f-e838b1d388c7",
+      "name": "Buscar Cliente",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        250,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "config_clinica"
+        },
+        "options": {}
+      },
+      "id": "234d818a-c550-4cb2-9674-45e073675199",
+      "name": "Ler Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        500,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "procedimentos"
+        },
+        "options": {}
+      },
+      "id": "cd58cef1-0c18-46f0-8222-27f5f87919ca",
+      "name": "Ler Procedimentos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        750,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "faq_intercorrencias"
+        },
+        "options": {}
+      },
+      "id": "ef954af4-2a1b-41ef-b742-c9d782fd7726",
+      "name": "Ler FAQ",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1000,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lerConfig = (nomeNo) => {\n  const cfg = {};\n  for (const r of $(nomeNo).all().map(i => i.json)) {\n    const k = r['Parâmetro'] ?? r['PARÂMETRO'] ?? r['parametro'];\n    const v = r['Valor'] ?? r['VALOR'] ?? r['valor'];\n    if (k) cfg[String(k).trim()] = v == null ? '' : String(v).trim();\n  }\n  return cfg;\n};\n\nconst ler = nome => $(nome).all().map(i => i.json).filter(r => r && !r.error && Object.keys(r).length);\nconst config = lerConfig('Ler Config');\nconst erroLeitura = ['Ler Config', 'Ler Procedimentos', 'Ler FAQ']\n  .filter(n => $(n).all().some(i => i.json && i.json.error));\nif (erroLeitura.length) {\n  return [{ json: { ok: false, erro: { codigo: 'ERRO_PLANILHA', mensagem: 'Falha ao ler: ' + erroLeitura.join(', '), recuperavel: false } } }];\n}\n\nconst busca = $('Buscar Cliente').first().json || {};\nconst cliente = busca.ok && busca.dados && busca.dados.encontrado ? busca.dados.clientes[0] : null;\n\nconst procedimentos = ler('Ler Procedimentos')\n  .filter(p => p['ID'] && /^s/i.test(String(p['Ativo?'] ?? p['Ativo'] ?? 'sim')))\n  .map(p => ({\n    id: p['ID'], nome: p['Procedimento'], valor: Number(p['Valor (R$)']) || 0,\n    duracao_min: Number(p['Duração (min)']) || 60, descricao: p['Descrição Curta'] || '',\n    instrucao_pre: p['Instrução Pré'] || '', instrucao_pos: p['Instrução Pós'] || ''\n  }));\nconst faq = ler('Ler FAQ')\n  .filter(f => f['ID'])\n  .map(f => ({\n    id: f['ID'], gatilhos: f['Palavras-gatilho'] || '', procedimento: f['Procedimento'] || '',\n    resposta: f['Resposta Padrão da Teka'] ?? f['Resposta Padrão'] ?? '',\n    escalar: f['Escalar?'] || '', triagem: f['Instrução de Triagem'] || ''\n  }));\n\nreturn [{ json: {\n  ok: true,\n  dados: { cliente, busca_ok: !!busca.ok, config, procedimentos, faq },\n  mensagem: cliente ? 'Cliente identificada.' : 'Cliente não cadastrada.'\n}}];"
+      },
+      "id": "5a09b375-b715-462d-befe-60c08430c29e",
+      "name": "Montar Contexto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Buscar Cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Cliente": {
+      "main": [
+        [
+          {
+            "node": "Ler Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Config": {
+      "main": [
+        [
+          {
+            "node": "Ler Procedimentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Procedimentos": {
+      "main": [
+        [
+          {
+            "node": "Ler FAQ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler FAQ": {
+      "main": [
+        [
+          {
+            "node": "Montar Contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "errorWorkflow": "ID_WF_CORE_ERROS"
+  },
+  "pinData": {},
+  "tags": []
+}

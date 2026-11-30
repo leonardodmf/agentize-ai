@@ -46,6 +46,7 @@ Fora de escopo agora: pagamento ou sinal antecipado, mais de um profissional na 
 - **Uma linha de cabeçalho por aba** (a v2 tinha duas: rótulo + snake_case, e o n8n lia a segunda como registro).
 - **Cliente compartilhada com a Taya** pelos sub-workflows únicos `buscar_cliente` e `cadastrar_cliente`.
 - **Nome da clínica, do agente e da proprietária são parâmetros**, para o mesmo workflow servir outra clínica.
+- **Arquitetura preparada para migrar para código** (30/11): prompts versionados no Postgres, ferramentas como sub-workflows com contrato JSON, log de conversas e custo por cliente em banco próprio. Ver [`guia-arquitetura-migravel.md`](guia-arquitetura-migravel.md) e [`contratos-ferramentas.md`](contratos-ferramentas.md).
 
 ## 4. Planilha: Base Clínica (compartilhada com a Taya)
 
@@ -72,9 +73,9 @@ Arquivo único da clínica. A Teka lê e escreve só aqui; o financeiro da Taya 
 | Criado em, Atualizado em, Obs | n8n |
 
 **config_clinica** (chave → valor, uma linha de cabeçalho):
-`nome_clinica`, `nome_agente`, `nome_proprietaria`, `telefone_proprietaria`, `id_calendario`, horários seg–sex e sábado, `atende_domingo`, `intervalo_slots_min` (30), `antecedencia_minima_horas`, `lembrete_1_horas` (24), `lembrete_2_horas` (6), `aviso_proprietaria_horas` (2), `janela_envio_inicio` / `janela_envio_fim` (horário em que a Teka pode mandar mensagem ativa), `evolution_instancia`.
+`nome_clinica`, `nome_agente`, `nome_proprietaria`, `telefone_proprietaria`, `id_calendario`, horários seg–sex e sábado, `atende_domingo`, `intervalo_slots_min` (30), `antecedencia_minima_horas`, `lembrete_1_horas` (24), `lembrete_2_horas` (6), `aviso_proprietaria_horas` (2), `janela_envio_inicio` / `janela_envio_fim` (horário em que a Teka pode mandar mensagem ativa).
 
-Fica fora da planilha (e fora do repositório): chaves de API e o ID da própria planilha, que vive num nó `Constantes` no início de cada workflow.
+Fica fora da planilha: chaves de API (só nas credenciais do n8n), o ID da própria planilha e a URL e instância da Evolution, que vivem no nó `Constantes` do fluxo principal (a Teka precisa conseguir responder mesmo com a planilha fora do ar).
 
 ## 5. Fluxos
 
@@ -179,6 +180,7 @@ Sub-workflow `transcrever_audio`, compartilhado com a Taya:
 ## 8. Infraestrutura, segurança e LGPD
 
 - n8n, Evolution e Redis na Cloudfy. Hosts, chaves e senhas só nas credenciais do n8n.
+- Postgres próprio (schema `agentize`, separado do banco interno do n8n) para prompts, log de conversas e preços de modelo. SQL em `teka/sql/`.
 - **A chave da Evolution que estava fixa no nó de download de áudio da v2 deve ser trocada** antes de qualquer coisa ir para o Git.
 - Repositório só com placeholders: `ID_PLANILHA`, `ID_CALENDARIO`, `EVOLUTION_URL`, `EVOLUTION_INSTANCIA`. A planilha versionada é só estrutura (sem linhas de cliente).
 - Dados de saúde (intercorrências) e CPF são dados sensíveis: não vão para o prompt além do necessário, não vão para logs exportados, não vão para o repositório.
