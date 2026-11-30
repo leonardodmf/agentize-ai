@@ -1,7 +1,14 @@
 # Teka v3 — Agente de Atendimento e Agendamento (Clínica)
 Agentize AI · Versão 3.0 · Novembro/2026
 
-Status: ESPECIFICAÇÃO. Nenhum JSON gerado ainda. Reconstrução a partir da v2 (workflow principal + 6 sub-workflows + planilha), aproveitando modelagem, regras de negócio e lições, e corrigindo os defeitos listados na seção 10.
+Status: ESPECIFICAÇÃO. Nenhum JSON gerado ainda.
+
+> **Decisões de 30/11/2026 (valem sobre o resto do documento):**
+> - **WhatsApp via WAHA** (WhatsApp HTTP API, na Cloudfy), no lugar da Evolution. Onde o texto diz "Evolution", leia WAHA. A Teka conecta no número da clínica (WhatsApp Business) como aparelho vinculado; a equipe continua usando o celular normalmente.
+> - **Áudio entra na fase 1**: as clientes mandam muito áudio.
+> - **Modo sombra** (fase 1): a Teka lê todas as conversas reais, mas só responde aos números de teste; para as demais, a resposta que ela daria vai para a aba `sombra`, ao lado da resposta da atendente. Ferramentas que gravam ou avisam alguém só simulam. A memória da conversa guarda a resposta da atendente, não o rascunho da Teka. Modo (`sombra` / `ativo` / `desligado`) e números de teste ficam na `config_clinica`.
+> - **Base Clínica é a mesma da Taya**; a Teka acrescenta as abas `faq_intercorrencias`, `config_clinica` e `sombra`.
+> - Sem Postgres por enquanto: prompt no agente, registro na planilha. A arquitetura preparada para migrar para código (PR #2) fica para depois. Reconstrução a partir da v2 (workflow principal + 6 sub-workflows + planilha), aproveitando modelagem, regras de negócio e lições, e corrigindo os defeitos listados na seção 10.
 
 ---
 
@@ -11,13 +18,14 @@ Teka é a recepcionista virtual da clínica no WhatsApp: atende pacientes, infor
 
 | Fase | Entrega |
 |---|---|
-| 1 | Núcleo: atende, identifica e cadastra cliente, informa preços, triagem pelo FAQ, escala para a proprietária, consulta horários livres |
-| 2 | Áudio: transcrição antes do agente (sub-workflow compartilhado com a Taya). Vem cedo porque as clientes usam muito áudio |
-| 3 | Agenda: criar, listar, alterar e cancelar agendamentos |
-| 4 | Lembretes 24h / 6h para todos os agendamentos (inclusive os marcados direto no Calendar), confirmação de presença pela conversa e aviso à proprietária |
-| 5 | Produto: template de instalação para outra clínica, checklist, case study |
+| 1 | Núcleo + áudio + modo sombra: atende, identifica e cadastra cliente, informa preços, triagem pelo FAQ, escala para a proprietária, consulta horários livres, transcreve áudio, roda em sombra no número da clínica |
+| 2 | Agenda: criar, listar, alterar e cancelar agendamentos |
+| 3 | Lembretes 24h / 6h para todos os agendamentos (inclusive os marcados direto no Calendar), confirmação de presença pela conversa e aviso à proprietária |
+| 4 | Produto: template de instalação para outra clínica, checklist, case study |
 
-Decisões de 11/11/2026: áudio sobe para a fase 2; a Teka agenda a qualquer hora, inclusive fora do horário comercial; todo agendamento recebe lembrete, tenha sido marcado pela Teka ou pela proprietária.
+Semana de 30/11 a 04/12: seg/ter sprint 0 (WAHA no número da clínica, captura de payload, abas da planilha, credenciais); qua fluxo principal + ferramentas; qui testes com números de teste; sex modo sombra com clientes reais.
+
+Decisões de 11/11/2026 (áudio revisto em 30/11, ver topo): a Teka agenda a qualquer hora, inclusive fora do horário comercial; todo agendamento recebe lembrete, tenha sido marcado pela Teka ou pela proprietária.
 
 Fora de escopo agora: pagamento ou sinal antecipado, mais de um profissional na agenda, mensagens de pós-procedimento automáticas (templates a definir com a proprietária), campanhas e marketing.
 
@@ -87,7 +95,7 @@ WhatsApp -> Evolution -> Webhook n8n
   -> Normalizar (telefone, nome, texto, tipo)       [tratar @lid, ver 9.1]
   -> Pausa humana ativa? (Redis teka:pausa:{tel}) -> sim: encerra
   -> Switch: texto ou áudio
-       áudio -> sub-workflow transcrever_audio -> texto   (fase 2)
+       áudio -> sub-workflow transcrever_audio -> texto   (fase 1)
   -> buscar_cliente (por telefone)
   -> Carregar procedimentos, FAQ, config, próximos agendamentos da cliente
   -> Montar Contexto (código)
@@ -169,7 +177,7 @@ Mantido da v2, reescrito como texto estático com parâmetros:
 7. A Teka atende e agenda 24h, inclusive fora do horário comercial (decidido em 11/11). O horário de funcionamento limita só os horários oferecidos na agenda, não o atendimento.
 8. Formato WhatsApp: frases curtas, sem listas, sem markdown, sem emoji. Usar a ferramenta antes de responder.
 
-## 7. Áudio (fase 2)
+## 7. Áudio (fase 1)
 
 Sub-workflow `transcrever_audio`, compartilhado com a Taya:
 - Baixa a mídia pelo endpoint da Evolution `getBase64FromMediaMessage` (ou recebe via `webhook_base64`).
