@@ -1,0 +1,266 @@
+{
+  "name": "Teka — tool: notificar_proprietaria",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "motivo",
+              "type": "string"
+            },
+            {
+              "name": "resumo",
+              "type": "string"
+            },
+            {
+              "name": "nome_cliente",
+              "type": "string"
+            },
+            {
+              "name": "telefone_cliente",
+              "type": "string"
+            },
+            {
+              "name": "evolution_url",
+              "type": "string"
+            },
+            {
+              "name": "evolution_instancia",
+              "type": "string"
+            },
+            {
+              "name": "id_planilha",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "43c6ba97-5f38-4e73-905e-592a4ae3f98a",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "config_clinica"
+        },
+        "options": {}
+      },
+      "id": "ae335390-9053-4f5e-bfd4-23d2da42e0c2",
+      "name": "Ler Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        250,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lerConfig = (nomeNo) => {\n  const cfg = {};\n  for (const r of $(nomeNo).all().map(i => i.json)) {\n    const k = r['Parâmetro'] ?? r['PARÂMETRO'] ?? r['parametro'];\n    const v = r['Valor'] ?? r['VALOR'] ?? r['valor'];\n    if (k) cfg[String(k).trim()] = v == null ? '' : String(v).trim();\n  }\n  return cfg;\n};\n\nconst ent = $('Entrada').first().json;\nconst cfg = lerConfig('Ler Config');\nconst falha = (codigo, mensagem, recuperavel = false) =>\n  [{ json: { enviar: false, resposta: { ok: false, erro: { codigo, mensagem, recuperavel } } } }];\nconst numero = String(cfg.telefone_proprietaria || '').replace(/\\D/g, '');\nif (numero.length < 12) return falha('CONFIG_INCOMPLETA', 'telefone_proprietaria ausente ou incompleto na config_clinica.');\nconst motivo = String(ent.motivo || '').trim();\nif (!motivo) return falha('ENTRADA_INVALIDA', 'Informe o motivo da notificação.', true);\nconst urgente = /urg/i.test(motivo);\nconst texto = [\n  urgente ? 'URGENTE — ' + motivo : 'Teka: ' + motivo,\n  `Cliente: ${ent.nome_cliente || 'não identificada'}`,\n  `WhatsApp: ${String(ent.telefone_cliente || '').replace(/\\D/g, '') || 'não informado'}`,\n  ent.resumo ? `Resumo: ${String(ent.resumo).trim()}` : null\n].filter(Boolean).join('\\n');\nreturn [{ json: {\n  enviar: true,\n  url: `${String(ent.evolution_url).replace(/\\/$/, '')}/message/sendText/${ent.evolution_instancia}`,\n  numero, texto,\n  resposta: { ok: true, dados: { notificada: true, urgente }, mensagem: 'Proprietária notificada.' }\n}}];"
+      },
+      "id": "f7536b92-7ca0-4fa5-8484-9e732f0be82b",
+      "name": "Preparar Mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "28ad1de2-3d71-4312-8d77-c9aa077e2d82",
+              "leftValue": "={{ $json.enviar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8f581529-97f7-4eff-b799-f25d235f2d04",
+      "name": "Enviar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $json.numero }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ $json.texto }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0a97fa49-4816-4350-a44a-12958dde1f58",
+      "name": "Enviar WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CRED_EVOLUTION_TEKA",
+          "name": "Evolution Teka (apikey)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nif (r && r.error) {\n  return [{ json: { ok: false, erro: { codigo: 'ERRO_ENVIO', mensagem: 'Não consegui enviar a mensagem para a proprietária.', recuperavel: false } } }];\n}\nreturn [{ json: $('Preparar Mensagem').first().json.resposta }];"
+      },
+      "id": "7230b7e4-26fa-43a2-af3e-1a1996d4a938",
+      "name": "Confirmar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('Preparar Mensagem').first().json.resposta }];"
+      },
+      "id": "456eb3aa-1ac5-4334-83d5-464d9ea292dc",
+      "name": "Responder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Config": {
+      "main": [
+        [
+          {
+            "node": "Preparar Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Mensagem": {
+      "main": [
+        [
+          {
+            "node": "Enviar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar?": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Confirmar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "errorWorkflow": "ID_WF_CORE_ERROS"
+  },
+  "pinData": {},
+  "tags": []
+}

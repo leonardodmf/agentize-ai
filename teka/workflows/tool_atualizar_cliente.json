@@ -1,0 +1,295 @@
+{
+  "name": "Teka — tool: atualizar_cliente",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "id_cliente",
+              "type": "string"
+            },
+            {
+              "name": "telefone",
+              "type": "string"
+            },
+            {
+              "name": "email",
+              "type": "string"
+            },
+            {
+              "name": "endereco",
+              "type": "string"
+            },
+            {
+              "name": "bairro",
+              "type": "string"
+            },
+            {
+              "name": "municipio",
+              "type": "string"
+            },
+            {
+              "name": "uf",
+              "type": "string"
+            },
+            {
+              "name": "cep",
+              "type": "string"
+            },
+            {
+              "name": "id_planilha",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "bd680b9f-6b2f-4008-a23e-9d4a6d7e575f",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "clientes"
+        },
+        "options": {}
+      },
+      "id": "90331ee4-3a09-4d59-b12f-3f5b0ef2af1d",
+      "name": "Ler Clientes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        250,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const soDigitos = s => String(s ?? '').replace(/\\D/g, '');\n// Chave de comparação: DDD + 8 últimos dígitos (resolve o nono dígito e o 55)\nconst chaveFone = t => {\n  let d = soDigitos(t);\n  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);\n  if (d.length < 10) return null;\n  return d.slice(0, 2) + d.slice(-8);\n};\n\nconst ent = $('Entrada').first().json;\nconst lidas = $input.all().map(i => i.json);\nconst falha = (codigo, mensagem, recuperavel = true) =>\n  [{ json: { gravar: false, resposta: { ok: false, erro: { codigo, mensagem, recuperavel } } } }];\nif (lidas.some(r => r.error)) return falha('ERRO_PLANILHA', 'Não consegui ler a planilha de clientes.', false);\n\nconst id = String(ent.id_cliente || '').trim().toUpperCase();\nconst linha = lidas.find(r => String(r['ID']).trim().toUpperCase() === id);\nif (!linha) return falha('CLIENTE_NAO_ENCONTRADA', 'Não existe cliente com esse ID.');\n// Segurança: só atualiza o cadastro ligado ao número que está conversando\nif (chaveFone(linha['Telefone']) !== chaveFone(ent.telefone)) {\n  return falha('TELEFONE_NAO_CONFERE', 'Esse cadastro não pertence ao número desta conversa.', false);\n}\n\nconst campos = { 'ID': linha['ID'] };\nconst limpa = v => String(v ?? '').replace(/\\s+/g, ' ').trim();\nconst email = limpa(ent.email).toLowerCase();\nif (email) {\n  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return falha('EMAIL_INVALIDO', 'O e-mail parece incorreto. Peça para a cliente conferir.');\n  campos['E-mail'] = email;\n}\nif (limpa(ent.endereco)) campos['Endereço'] = limpa(ent.endereco);\nif (limpa(ent.bairro)) campos['Bairro'] = limpa(ent.bairro);\nif (limpa(ent.municipio)) campos['Município'] = limpa(ent.municipio);\nif (limpa(ent.uf)) campos['UF'] = limpa(ent.uf).toUpperCase().slice(0, 2);\nconst cep = soDigitos(ent.cep);\nif (cep) {\n  if (cep.length !== 8) return falha('CEP_INVALIDO', 'O CEP deve ter 8 dígitos.');\n  campos['CEP'] = `${cep.slice(0, 5)}-${cep.slice(5)}`;\n}\nconst alterados = Object.keys(campos).filter(k => k !== 'ID');\nif (!alterados.length) return falha('NADA_PARA_ATUALIZAR', 'Informe ao menos um campo: e-mail, endereço, bairro, município, UF ou CEP.');\nreturn [{ json: { gravar: true, linha: campos,\n  resposta: { ok: true, dados: { id: linha['ID'], campos_atualizados: alterados }, mensagem: 'Cadastro atualizado.' } } }];"
+      },
+      "id": "4de293bc-508a-40b4-8a04-2dbca91a94b4",
+      "name": "Preparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "3a6ad03b-2133-48d6-bfa8-733598d2cd6c",
+              "leftValue": "={{ $json.gravar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "15960c94-dee7-4200-81d9-b96c7f74244f",
+      "name": "Gravar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('Preparar').first().json.linha }];"
+      },
+      "id": "dfbeb5a9-fe64-43fa-b839-e993455dd3b1",
+      "name": "Linha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "clientes"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ID"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "f5d51b03-7953-4d13-bf0c-b546dccaf1a6",
+      "name": "Atualizar Planilha",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        200
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nif (r && r.error) {\n  return [{ json: { ok: false, erro: { codigo: 'ERRO_PLANILHA', mensagem: 'Não consegui gravar na planilha.', recuperavel: false } } }];\n}\nreturn [{ json: $('Preparar').first().json.resposta }];"
+      },
+      "id": "835b4f5b-f171-471f-acc2-bd166080ca77",
+      "name": "Confirmar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('Preparar').first().json.resposta }];"
+      },
+      "id": "cad9d8f0-f185-4eb0-b248-7de77ec714fc",
+      "name": "Responder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler Clientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Clientes": {
+      "main": [
+        [
+          {
+            "node": "Preparar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar": {
+      "main": [
+        [
+          {
+            "node": "Gravar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar?": {
+      "main": [
+        [
+          {
+            "node": "Linha",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Linha": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Planilha": {
+      "main": [
+        [
+          {
+            "node": "Confirmar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "errorWorkflow": "ID_WF_CORE_ERROS"
+  },
+  "pinData": {},
+  "tags": []
+}

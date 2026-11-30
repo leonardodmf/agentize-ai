@@ -1,0 +1,284 @@
+{
+  "name": "Teka — tool: verificar_disponibilidade",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "data",
+              "type": "string"
+            },
+            {
+              "name": "id_procedimento",
+              "type": "string"
+            },
+            {
+              "name": "id_planilha",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "a60590c8-a8e5-4009-97e5-cd7367fff861",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "config_clinica"
+        },
+        "options": {}
+      },
+      "id": "1000e3f1-d205-4fdd-b5ce-e5b4ea752aa0",
+      "name": "Ler Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        250,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "procedimentos"
+        },
+        "options": {}
+      },
+      "id": "5bb9383f-ee82-499d-8a87-46653f0906ee",
+      "name": "Ler Procedimentos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        500,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lerConfig = (nomeNo) => {\n  const cfg = {};\n  for (const r of $(nomeNo).all().map(i => i.json)) {\n    const k = r['Parâmetro'] ?? r['PARÂMETRO'] ?? r['parametro'];\n    const v = r['Valor'] ?? r['VALOR'] ?? r['valor'];\n    if (k) cfg[String(k).trim()] = v == null ? '' : String(v).trim();\n  }\n  return cfg;\n};\n\nconst ent = $('Entrada').first().json;\nconst cfg = lerConfig('Ler Config');\nconst procs = $('Ler Procedimentos').all().map(i => i.json);\nconst fim = (resposta) => [{ json: { consultar: false, resposta } }];\nconst erro = (codigo, mensagem, recuperavel = true) => fim({ ok: false, erro: { codigo, mensagem, recuperavel } });\n\nconst data = String(ent.data || '').trim();\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(data) || isNaN(new Date(data + 'T12:00:00Z'))) {\n  return erro('DATA_INVALIDA', 'Use a data no formato AAAA-MM-DD.');\n}\nconst idProc = String(ent.id_procedimento || '').trim().toUpperCase();\nconst proc = procs.find(p => String(p['ID'] || '').trim().toUpperCase() === idProc);\nif (!proc) return erro('PROCEDIMENTO_NAO_ENCONTRADO', 'Procedimento não encontrado. Use o ID do catálogo (ex.: PR003).');\nif (!cfg.id_calendario) return erro('CONFIG_INCOMPLETA', 'id_calendario não preenchido na config_clinica.', false);\n\n// Horário de Brasília fixo (UTC-3, sem horário de verão desde 2019). Não depende do fuso do servidor.\nconst agoraSP = new Date(Date.now() - 3 * 36e5);\nconst hojeSP = agoraSP.toISOString().slice(0, 10);\nif (data < hojeSP) return erro('DATA_PASSADA', 'Essa data já passou.');\n\nconst dias = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];\nconst dow = new Date(data + 'T12:00:00Z').getUTCDay();\nconst hm = s => { const m = String(s || '').match(/(\\d{1,2}):(\\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };\n\nlet ini, fimDia;\nif (dow === 0) {\n  if (!/^s/i.test(cfg.atende_domingo || '')) {\n    return fim({ ok: true, dados: { data, dia_semana: dias[dow], horarios: [] }, mensagem: 'A clínica não atende aos domingos.' });\n  }\n  ini = hm(cfg.horario_dom_inicio || cfg.horario_seg_sex_inicio);\n  fimDia = hm(cfg.horario_dom_fim || cfg.horario_seg_sex_fim);\n} else if (dow === 6) {\n  ini = hm(cfg.horario_sab_inicio); fimDia = hm(cfg.horario_sab_fim);\n} else {\n  ini = hm(cfg.horario_seg_sex_inicio); fimDia = hm(cfg.horario_seg_sex_fim);\n}\nif (ini == null || fimDia == null) return erro('CONFIG_INCOMPLETA', 'Horários de atendimento incompletos na config_clinica.', false);\n\nconst antecedencia = Number(cfg.antecedencia_minima_horas) || 0;\nconst minimo = data === hojeSP\n  ? agoraSP.getUTCHours() * 60 + agoraSP.getUTCMinutes() + antecedencia * 60\n  : 0;\n\nreturn [{ json: {\n  consultar: true,\n  data,\n  dia_semana: dias[dow],\n  id_calendario: cfg.id_calendario,\n  inicio_min: ini,\n  fim_min: fimDia,\n  minimo_min: minimo,\n  intervalo: Number(cfg.intervalo_slots_min) || 30,\n  duracao: Number(proc['Duração (min)']) || 60,\n  buffer: Number(proc['Buffer (min)']) || 0,\n  procedimento: { id: proc['ID'], nome: proc['Procedimento'] },\n  timeMin: `${data}T00:00:00-03:00`,\n  timeMax: `${data}T23:59:59-03:00`\n}}];"
+      },
+      "id": "d146a59c-63ec-4b35-9c38-39a5663569b8",
+      "name": "Preparar Janela",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "f6597472-5331-486a-9fc5-f522fa42e0ac",
+              "leftValue": "={{ $json.consultar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8b6085de-f04a-4af8-9ad4-adc715bd7190",
+      "name": "Consultar agenda?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id_calendario }}"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.timeMin }}",
+        "timeMax": "={{ $json.timeMax }}",
+        "options": {
+          "singleEvents": true,
+          "timeZone": "America/Sao_Paulo"
+        }
+      },
+      "id": "18090721-2122-43b0-8978-c27f98eea67c",
+      "name": "Eventos do Dia",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1250,
+        200
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "CRED_GOOGLE_CALENDAR",
+          "name": "Google Calendar"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $('Preparar Janela').first().json;\nconst eventos = $input.all().map(i => i.json);\nif (eventos.some(e => e.error)) {\n  return [{ json: { ok: false, erro: { codigo: 'ERRO_AGENDA', mensagem: 'Não consegui consultar a agenda agora.', recuperavel: false } } }];\n}\nconst SP = 3 * 36e5;\nconst emSP = iso => { const d = new Date(new Date(iso).getTime() - SP); return { dia: d.toISOString().slice(0, 10), min: d.getUTCHours() * 60 + d.getUTCMinutes() }; };\n\nlet diaBloqueado = false;\nconst ocupados = [];\nfor (const e of eventos) {\n  if (!e.start || e.status === 'cancelled' || e.transparency === 'transparent') continue;\n  if (e.start.date && !e.start.dateTime) { diaBloqueado = true; continue; } // evento de dia inteiro bloqueia o dia\n  const a = emSP(e.start.dateTime), b = emSP(e.end.dateTime);\n  ocupados.push([a.dia < p.data ? 0 : a.min, b.dia > p.data ? 24 * 60 : b.min]);\n}\n\nconst horarios = [];\nif (!diaBloqueado) {\n  for (let t = p.inicio_min; t + p.duracao <= p.fim_min; t += p.intervalo) {\n    if (t < p.minimo_min) continue;\n    const fimSlot = t + p.duracao + p.buffer;\n    if (ocupados.some(([a, b]) => t < b && fimSlot > a)) continue;\n    horarios.push(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);\n  }\n}\nreturn [{ json: {\n  ok: true,\n  dados: { data: p.data, dia_semana: p.dia_semana, procedimento: p.procedimento,\n           duracao_min: p.duracao, horarios: horarios.slice(0, 8) },\n  mensagem: horarios.length ? `${Math.min(horarios.length, 8)} horário(s) livre(s) listado(s).` : 'Sem horários livres nesse dia.'\n}}];"
+      },
+      "id": "fa146db1-f700-4307-bb6c-fdbb3d70a99b",
+      "name": "Calcular Horários",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('Preparar Janela').first().json.resposta }];"
+      },
+      "id": "93800f19-981f-49ea-9962-dedcb6d85413",
+      "name": "Responder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Config": {
+      "main": [
+        [
+          {
+            "node": "Ler Procedimentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Procedimentos": {
+      "main": [
+        [
+          {
+            "node": "Preparar Janela",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Janela": {
+      "main": [
+        [
+          {
+            "node": "Consultar agenda?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar agenda?": {
+      "main": [
+        [
+          {
+            "node": "Eventos do Dia",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eventos do Dia": {
+      "main": [
+        [
+          {
+            "node": "Calcular Horários",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "errorWorkflow": "ID_WF_CORE_ERROS"
+  },
+  "pinData": {},
+  "tags": []
+}

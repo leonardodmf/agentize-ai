@@ -1,0 +1,109 @@
+{
+  "name": "Teka — tool: buscar_cliente",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "telefone",
+              "type": "string"
+            },
+            {
+              "name": "nome",
+              "type": "string"
+            },
+            {
+              "name": "id_planilha",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "2a90a4bf-3564-44d9-9f77-f1958c80205a",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Entrada').first().json.id_planilha }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "clientes"
+        },
+        "options": {}
+      },
+      "id": "b43631f4-0c84-497a-967c-c6cd7a264eea",
+      "name": "Ler Clientes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        250,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CRED_GOOGLE_SHEETS",
+          "name": "Google Sheets"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const soDigitos = s => String(s ?? '').replace(/\\D/g, '');\n// Chave de comparação: DDD + 8 últimos dígitos (resolve o nono dígito e o 55)\nconst chaveFone = t => {\n  let d = soDigitos(t);\n  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);\n  if (d.length < 10) return null;\n  return d.slice(0, 2) + d.slice(-8);\n};\n\nconst ent = $('Entrada').first().json;\nconst lidas = $input.all().map(i => i.json);\nif (lidas.some(r => r.error)) {\n  return [{ json: { ok: false, erro: { codigo: 'ERRO_PLANILHA', mensagem: 'Não consegui ler a planilha de clientes.', recuperavel: false } } }];\n}\nconst semAcento = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();\nconst linhas = lidas.filter(r => r['ID']);\n// Devolve só o necessário: nada de CPF ou endereço completo para o agente\nconst resumo = r => ({\n  id: r['ID'],\n  nome: r['Nome Completo'],\n  apelido: r['Apelido'] || null,\n  telefone: soDigitos(r['Telefone']) || null,\n  tem_cpf: !!String(r['CPF'] || '').trim(),\n  tem_email: !!String(r['E-mail'] || '').trim(),\n  tem_endereco: !!String(r['Endereço'] || '').trim()\n});\n\nlet criterio = null, achadas = [];\nconst k = chaveFone(ent.telefone);\nif (k) {\n  criterio = 'telefone';\n  achadas = linhas.filter(r => chaveFone(r['Telefone']) === k);\n}\nif (!achadas.length && String(ent.nome || '').trim().length >= 3) {\n  criterio = 'nome';\n  const alvo = semAcento(ent.nome);\n  achadas = linhas.filter(r => semAcento(r['Nome Completo']).includes(alvo)\n    || (r['Apelido'] && semAcento(r['Apelido']).includes(alvo)));\n}\nif (!criterio) {\n  return [{ json: { ok: false, erro: { codigo: 'ENTRADA_INVALIDA', mensagem: 'Informe um telefone válido ou ao menos 3 letras do nome.', recuperavel: true } } }];\n}\nreturn [{ json: {\n  ok: true,\n  dados: { encontrado: achadas.length > 0, total: achadas.length, criterio, clientes: achadas.slice(0, 5).map(resumo) },\n  mensagem: achadas.length ? `${achadas.length} cliente(s) encontrada(s) por ${criterio}.` : 'Nenhuma cliente encontrada.'\n}}];"
+      },
+      "id": "20d6739c-4356-4009-a07d-efc99fa537e5",
+      "name": "Filtrar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler Clientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Clientes": {
+      "main": [
+        [
+          {
+            "node": "Filtrar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "errorWorkflow": "ID_WF_CORE_ERROS"
+  },
+  "pinData": {},
+  "tags": []
+}

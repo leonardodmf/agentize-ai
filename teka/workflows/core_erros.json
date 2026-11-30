@@ -1,0 +1,96 @@
+{
+  "name": "Agentize — core: erros",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "4e5f3637-3d20-4315-9d6e-bb40eb4431e4",
+      "name": "Erro em workflow",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const e = $input.first().json;\nconst wfNome = e.workflow?.name || '';\nconst msg = e.execution?.error?.message || e.trigger?.error?.message || 'erro desconhecido';\nreturn [{ json: {\n  agente: /^teka/i.test(wfNome) ? 'teka' : 'sistema',\n  direcao: 'erro',\n  erro: `${e.execution?.lastNodeExecuted || 'nó desconhecido'}: ${msg}`.slice(0, 4000),\n  execution_id: e.execution?.id ? String(e.execution.id) : null,\n  workflow: wfNome || null\n}}];"
+      },
+      "id": "6538418b-9ac1-4964-a236-f9942d39a601",
+      "name": "Montar Registro de Erro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": {
+          "__rl": true,
+          "mode": "name",
+          "value": "agentize"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "name",
+          "value": "log_conversas"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "5f762fd6-7014-4973-8f9c-5c29554fcc27",
+      "name": "Gravar Erro",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CRED_POSTGRES",
+          "name": "Postgres Agentize"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Erro em workflow": {
+      "main": [
+        [
+          {
+            "node": "Montar Registro de Erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Registro de Erro": {
+      "main": [
+        [
+          {
+            "node": "Gravar Erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "tags": []
+}

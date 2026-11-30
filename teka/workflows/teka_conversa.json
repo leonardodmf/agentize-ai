@@ -1,0 +1,1375 @@
+{
+  "name": "Teka — conversa",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "teka-webhook",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "245cadea-e72b-4af1-ad4c-448639b5c816",
+      "name": "Webhook Evolution",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "3228e357-bbc9-4b7b-8b6d-a32f45462c83"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b5e9dd61-8700-47e4-98c0-001554e0f9db",
+              "name": "agente",
+              "value": "teka",
+              "type": "string"
+            },
+            {
+              "id": "5be42b5c-1e2a-478b-84ea-213de2c87273",
+              "name": "tenant",
+              "value": "clinica-piloto",
+              "type": "string"
+            },
+            {
+              "id": "99e701ca-09d4-4d7e-9658-70b9617dc39f",
+              "name": "id_planilha",
+              "value": "ID_PLANILHA_BASE_CLINICA",
+              "type": "string"
+            },
+            {
+              "id": "db315438-0ced-4714-9cd9-65f63d368a51",
+              "name": "evolution_url",
+              "value": "https://SEU_EVOLUTION",
+              "type": "string"
+            },
+            {
+              "id": "f6106a0f-01d0-4a66-9e0f-24a7acc52a59",
+              "name": "evolution_instancia",
+              "value": "teka",
+              "type": "string"
+            },
+            {
+              "id": "41d5037b-c389-497b-abc4-6704ccaa183e",
+              "name": "modelo",
+              "value": "deepseek-v4-flash",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b76d0045-ce8f-45a3-876b-519824a0fdf7",
+      "name": "Constantes",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Payload da Evolution -> formato único. Sem regra de negócio aqui.\nconst body = $('Webhook Evolution').first().json.body || {};\nconst d = body.data || {};\nconst key = d.key || {};\nconst jid = String(key.remoteJid || '');\n// Contatos @lid não trazem o número no remoteJid; a Evolution manda o número em outro campo\nconst alternativo = String(key.remoteJidAlt || key.senderPn || d.senderPn || '');\nconst fonte = jid.endsWith('@lid') ? alternativo : jid;\nconst telefone = fonte.split('@')[0].replace(/\\D/g, '');\nconst m = d.message || {};\n\nlet tipo = 'outro', texto = '';\nif (m.conversation || m.extendedTextMessage) {\n  tipo = 'texto';\n  texto = m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || '';\n} else if (d.messageType === 'audioMessage' || m.audioMessage) {\n  tipo = 'audio';\n  // Provisório até a fase 2 (transcrição): o agente pede para a cliente escrever\n  texto = '[A cliente enviou um áudio. Por enquanto, peça com gentileza que ela escreva a mensagem.]';\n}\n\nlet motivo = null;\nif (body.event && body.event !== 'messages.upsert') motivo = 'evento_ignorado';\nelse if (key.fromMe) motivo = 'enviada_pela_clinica';\nelse if (jid.endsWith('@g.us')) motivo = 'grupo';\nelse if (!telefone) motivo = 'sem_telefone';\nelse if (tipo === 'outro') motivo = 'tipo_nao_suportado';\nelse if (!String(texto).trim()) motivo = 'vazia';\n\nreturn [{ json: {\n  ...$('Constantes').first().json,\n  telefone,\n  jid_original: jid,\n  nome_whatsapp: d.pushName || '',\n  tipo,\n  texto: String(texto).trim(),\n  message_id: key.id || null,\n  ignorar: !!motivo,\n  motivo\n}}];"
+      },
+      "id": "8ae190ca-622b-4dca-8b26-59fc082d19c8",
+      "name": "Normalizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c95c7349-f924-4256-98d4-427acd8b5d4d",
+              "leftValue": "={{ !$json.ignorar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3da252e3-4b21-48bb-9732-ed2fc350924b",
+      "name": "Atender?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        600,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WF_CORE_LOG"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "agente": "={{ $('Normalizar').first().json.agente }}",
+            "tenant": "={{ $('Normalizar').first().json.tenant }}",
+            "cliente_id": "",
+            "telefone": "={{ $('Normalizar').first().json.telefone }}",
+            "direcao": "entrada",
+            "tipo": "={{ $('Normalizar').first().json.tipo }}",
+            "mensagem": "={{ $('Normalizar').first().json.texto }}",
+            "ferramenta_chamada": "",
+            "tokens_entrada": "",
+            "tokens_saida": "",
+            "modelo": "",
+            "prompt_versao": "",
+            "erro": "",
+            "execution_id": "={{ $execution.id }}",
+            "workflow": "={{ $workflow.name }}",
+            "message_id": "={{ $('Normalizar').first().json.message_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "agente",
+              "displayName": "agente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tenant",
+              "displayName": "tenant",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "cliente_id",
+              "displayName": "cliente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "direcao",
+              "displayName": "direcao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mensagem",
+              "displayName": "mensagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "ferramenta_chamada",
+              "displayName": "ferramenta_chamada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tokens_entrada",
+              "displayName": "tokens_entrada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "tokens_saida",
+              "displayName": "tokens_saida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "modelo",
+              "displayName": "modelo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "prompt_versao",
+              "displayName": "prompt_versao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "erro",
+              "displayName": "erro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "message_id",
+              "displayName": "message_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "id": "aa740b98-645f-4ff1-bdfe-577e8c3bba9c",
+      "name": "Log Entrada",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        800,
+        60
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WF_TEKA_CONTEXTO"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefone": "={{ $('Normalizar').first().json.telefone }}",
+            "id_planilha": "={{ $('Normalizar').first().json.id_planilha }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "id_planilha",
+              "displayName": "id_planilha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "573910d7-c5a5-45c9-ab8f-88ded01002c9",
+      "name": "Carregar Contexto",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        850,
+        260
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT versao, prompt\nFROM agentize.prompts\nWHERE agente = 'teka' AND ativo\nORDER BY versao DESC\nLIMIT 1;",
+        "options": {}
+      },
+      "id": "d42cf376-fca6-4229-bbc4-efd9eb5eacc2",
+      "name": "Carregar Prompt",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CRED_POSTGRES",
+          "name": "Postgres Agentize"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const n = $('Normalizar').first().json;\nconst ctx = $('Carregar Contexto').first().json;\nif (!ctx || !ctx.ok) throw new Error('Contexto indisponível: ' + JSON.stringify((ctx && ctx.erro) || {}));\nconst linha = $('Carregar Prompt').first().json;\nif (!linha || !linha.prompt) throw new Error('Nenhum prompt ativo para a Teka em agentize.prompts');\n\nconst { cliente, config, procedimentos, faq } = ctx.dados;\nconst brl = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');\nconst limpa = s => String(s ?? '').replace(/\\s+/g, ' ').trim();\n\nconst catalogo = procedimentos.map(p =>\n  [p.id, p.nome, p.valor ? brl(p.valor) : 'gratuito', `${p.duracao_min} min`,\n   limpa(p.descricao), limpa(p.instrucao_pre) || '-', limpa(p.instrucao_pos) || '-'].join(' | ')\n).join('\\n') || '(catálogo vazio)';\n\nconst faqTxt = faq.map(f =>\n  [f.id, limpa(f.gatilhos), limpa(f.procedimento), limpa(f.resposta), limpa(f.escalar), limpa(f.triagem) || '-'].join(' | ')\n).join('\\n') || '(sem FAQ)';\n\nconst horarios = [\n  `segunda a sexta das ${config.horario_seg_sex_inicio || '?'} às ${config.horario_seg_sex_fim || '?'}`,\n  config.horario_sab_inicio ? `sábado das ${config.horario_sab_inicio} às ${config.horario_sab_fim}` : 'não atende sábado',\n  /^s/i.test(config.atende_domingo || '') ? 'atende domingo' : 'não atende domingo'\n].join('; ');\n\nconst vars = {\n  nome_agente: config.nome_agente || 'Teka',\n  nome_clinica: config.nome_clinica || 'clínica',\n  nome_proprietaria: config.nome_proprietaria || 'responsável',\n  horarios, catalogo, faq: faqTxt\n};\nconst system_prompt = linha.prompt.replace(/\\{(\\w+)\\}/g, (m, k) => (k in vars ? vars[k] : m));\n\n// Data e hora de Brasília calculadas aqui (não dependem do fuso do servidor)\nconst agora = new Date(Date.now() - 3 * 36e5);\nconst dias = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];\nconst p2 = x => String(x).padStart(2, '0');\nconst hoje = `${dias[agora.getUTCDay()]}, ${p2(agora.getUTCDate())}/${p2(agora.getUTCMonth() + 1)}/${agora.getUTCFullYear()}, ${p2(agora.getUTCHours())}:${p2(agora.getUTCMinutes())}`;\n\nlet clienteTxt;\nif (cliente) {\n  const faltam = [!cliente.tem_email && 'e-mail', !cliente.tem_endereco && 'endereço'].filter(Boolean);\n  const primeiro = String(cliente.nome || '').split(' ')[0];\n  clienteTxt = `${primeiro} (cadastrada, ID ${cliente.id}${faltam.length ? '; falta ' + faltam.join(' e ') : ''})`;\n} else {\n  clienteTxt = `não cadastrada (nome no WhatsApp: ${n.nome_whatsapp || 'não informado'})`;\n}\n\nconst user_message = `Hoje é ${hoje}.\\nCliente: ${clienteTxt}\\nMensagem: ${n.texto}`;\n\nreturn [{ json: {\n  system_prompt,\n  user_message,\n  prompt_versao: linha.versao,\n  cliente_id: cliente ? cliente.id : null,\n  nome_cliente: cliente ? cliente.nome : (n.nome_whatsapp || '')\n}}];"
+      },
+      "id": "8d387a8e-f1ea-4dcf-96fd-5931e76396a2",
+      "name": "Montar Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.user_message }}",
+        "options": {
+          "systemMessage": "={{ $json.system_prompt }}",
+          "returnIntermediateSteps": true
+        }
+      },
+      "id": "7f5e5240-bf49-44e1-8fa5-7f95701c9e14",
+      "name": "Teka — Agente",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1650,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "deepseek-v4-flash",
+        "options": {
+          "temperature": 0.4
+        }
+      },
+      "id": "8839b26d-cf2e-47e4-8216-ac843341f65c",
+      "name": "DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        480
+      ],
+      "credentials": {
+        "deepSeekApi": {
+          "id": "CRED_DEEPSEEK",
+          "name": "DeepSeek"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ 'teka:' + $('Normalizar').first().json.telefone }}",
+        "sessionTTL": 129600,
+        "contextWindowLength": 18
+      },
+      "id": "fcf1369a-04ea-4044-aa3f-ecc62b79bbff",
+      "name": "Memória Redis",
+      "type": "@n8n/n8n-nodes-langchain.memoryRedisChat",
+      "typeVersion": 1.4,
+      "position": [
+        1650,
+        480
+      ],
+      "credentials": {
+        "redis": {
+          "id": "CRED_REDIS",
+          "name": "Redis Cloudfy"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Cadastra a cliente que está conversando. Use só quando tiver nome completo E CPF. Responde JSON: ok, dados.id, dados.ja_existia, mensagem; ou ok=false com erro.codigo, erro.mensagem, erro.recuperavel.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WF_TOOL_CADASTRAR_CLIENTE"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "nome": "={{ $fromAI('nome', 'Nome completo da cliente, como ela informou', 'string') }}",
+            "cpf": "={{ $fromAI('cpf', 'CPF da cliente, só números ou com pontuação', 'string') }}",
+            "telefone": "={{ $('Normalizar').first().json.telefone }}",
+            "id_planilha": "={{ $('Normalizar').first().json.id_planilha }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "nome",
+              "displayName": "nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "cpf",
+              "displayName": "cpf",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "id_planilha",
+              "displayName": "id_planilha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "5f1ec582-9acf-4706-9ed9-3f09ccf2737d",
+      "name": "cadastrar_cliente",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Atualiza e-mail e endereço da cliente que está conversando, pelo ID do cadastro (ex.: CLI042). Envie só os campos que a cliente informou. Responde JSON: ok, dados.campos_atualizados; ou ok=false com erro.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WF_TOOL_ATUALIZAR_CLIENTE"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id_cliente": "={{ $fromAI('id_cliente', 'ID do cadastro da cliente, ex.: CLI042', 'string') }}",
+            "telefone": "={{ $('Normalizar').first().json.telefone }}",
+            "email": "={{ $fromAI('email', 'E-mail da cliente; vazio se não informado', 'string', '') }}",
+            "endereco": "={{ $fromAI('endereco', 'Rua e número; vazio se não informado', 'string', '') }}",
+            "bairro": "={{ $fromAI('bairro', 'Bairro; vazio se não informado', 'string', '') }}",
+            "municipio": "={{ $fromAI('municipio', 'Cidade; vazio se não informado', 'string', '') }}",
+            "uf": "={{ $fromAI('uf', 'Sigla do estado, ex.: SC; vazio se não informado', 'string', '') }}",
+            "cep": "={{ $fromAI('cep', 'CEP; vazio se não informado', 'string', '') }}",
+            "id_planilha": "={{ $('Normalizar').first().json.id_planilha }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "id_cliente",
+              "displayName": "id_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "endereco",
+              "displayName": "endereco",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "bairro",
+              "displayName": "bairro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "municipio",
+              "displayName": "municipio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "uf",
+              "displayName": "uf",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "cep",
+              "displayName": "cep",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "id_planilha",
+              "displayName": "id_planilha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "e47a569b-8ef9-4ee7-8434-00a656701775",
+      "name": "atualizar_cliente",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2,
+      "position": [
+        1950,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Lista horários livres na agenda da clínica para um procedimento em uma data. Responde JSON: ok, dados.horarios (lista HH:MM), dados.dia_semana, mensagem; ou ok=false com erro.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WF_TOOL_VERIFICAR_DISPONIBILIDADE"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "data": "={{ $fromAI('data', 'Data no formato AAAA-MM-DD', 'string') }}",
+            "id_procedimento": "={{ $fromAI('id_procedimento', 'ID do procedimento no catálogo, ex.: PR003', 'string') }}",
+            "id_planilha": "={{ $('Normalizar').first().json.id_planilha }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "id_procedimento",
+              "displayName": "id_procedimento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "id_planilha",
+              "displayName": "id_planilha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "380f1112-d7cd-42b7-8af3-3a08e61f16e0",
+      "name": "verificar_disponibilidade",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2,
+      "position": [
+        2100,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Avisa a proprietária da clínica pelo WhatsApp: pedido de agendamento, intercorrência, urgência, desconto, reclamação ou falha. Responde JSON: ok, mensagem; ou ok=false com erro.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WF_TOOL_NOTIFICAR_PROPRIETARIA"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "motivo": "={{ $fromAI('motivo', 'Motivo curto: pedido de agendamento, intercorrência, urgência, desconto, reclamação, falha no atendimento', 'string') }}",
+            "resumo": "={{ $fromAI('resumo', 'Resumo em uma ou duas frases do que a cliente precisa', 'string') }}",
+            "nome_cliente": "={{ $('Montar Prompt').first().json.nome_cliente }}",
+            "telefone_cliente": "={{ $('Normalizar').first().json.telefone }}",
+            "evolution_url": "={{ $('Normalizar').first().json.evolution_url }}",
+            "evolution_instancia": "={{ $('Normalizar').first().json.evolution_instancia }}",
+            "id_planilha": "={{ $('Normalizar').first().json.id_planilha }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "resumo",
+              "displayName": "resumo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "nome_cliente",
+              "displayName": "nome_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "telefone_cliente",
+              "displayName": "telefone_cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "evolution_url",
+              "displayName": "evolution_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "evolution_instancia",
+              "displayName": "evolution_instancia",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "id_planilha",
+              "displayName": "id_planilha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "df1e0360-1053-444b-824c-78995e259a92",
+      "name": "notificar_proprietaria",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2,
+      "position": [
+        2250,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Teka — Agente').first().json;\nconst passos = Array.isArray(r.intermediateSteps) ? r.intermediateSteps : [];\nconst ferramentas = [...new Set(passos.map(p => p && p.action && p.action.tool).filter(Boolean))];\nlet texto = String(r.output || '').trim()\n  .replace(/\\*\\*(.+?)\\*\\*/g, '$1')   // WhatsApp não usa markdown\n  .replace(/^#+\\s*/gm, '');\nconst vazia = !texto;\nif (vazia) texto = 'Desculpa, não consegui entender. Pode me mandar de novo?';\nreturn [{ json: { texto, ferramentas: ferramentas.join(',') || null, erro: vazia ? 'resposta_vazia' : null, origem: 'agente' } }];"
+      },
+      "id": "12bd9f6c-e09e-4fe4-8828-29f0c63af5b8",
+      "name": "Preparar Saída",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1900,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Qualquer falha no caminho (contexto, prompt, agente) cai aqui: a cliente recebe uma resposta e o erro vai para o log.\nconst e = $input.first().json || {};\nconst bruto = (e.error && (e.error.message || e.error)) || e.message || 'falha sem mensagem';\nreturn [{ json: {\n  texto: 'Desculpa, tive um problema técnico agora. Pode me mandar a mensagem de novo daqui a alguns minutos?',\n  ferramentas: null,\n  erro: (typeof bruto === 'string' ? bruto : JSON.stringify(bruto)).slice(0, 4000),\n  origem: 'falha'\n}}];"
+      },
+      "id": "6e89fa65-8569-436e-a7c0-f06413fffe45",
+      "name": "Falha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1650,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Normalizar').first().json.evolution_url }}/message/sendText/{{ $('Normalizar').first().json.evolution_instancia }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $('Normalizar').first().json.telefone }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ $json.texto }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a81364b5-aa30-4336-8ad7-20c46749ac97",
+      "name": "Enviar Resposta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2150,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CRED_EVOLUTION_TEKA",
+          "name": "Evolution Teka (apikey)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const pega = nome => {\n  try {\n    if ($(nome).isExecuted === false) return null;\n    return $(nome).first().json;\n  } catch (e) { return null; }\n};\nconst base = pega('Preparar Saída') || pega('Falha') || { texto: null, ferramentas: null, erro: 'saida_desconhecida' };\nconst prompt = pega('Montar Prompt');\nconst resp = $input.first().json || {};\nconst erroEnvio = resp.error ? 'envio: ' + (resp.error.message || JSON.stringify(resp.error)) : null;\nreturn [{ json: {\n  texto: base.texto,\n  ferramentas: base.ferramentas,\n  erro: [base.erro, erroEnvio].filter(Boolean).join(' | ') || null,\n  cliente_id: prompt ? prompt.cliente_id : null,\n  prompt_versao: prompt ? prompt.prompt_versao : null\n}}];"
+      },
+      "id": "7e7b312e-6509-4a89-b4c7-55ebe2a6f3bc",
+      "name": "Resultado do Envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2350,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WF_CORE_LOG"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "agente": "={{ $('Normalizar').first().json.agente }}",
+            "tenant": "={{ $('Normalizar').first().json.tenant }}",
+            "cliente_id": "={{ $json.cliente_id }}",
+            "telefone": "={{ $('Normalizar').first().json.telefone }}",
+            "direcao": "saida",
+            "tipo": "texto",
+            "mensagem": "={{ $json.texto }}",
+            "ferramenta_chamada": "={{ $json.ferramentas }}",
+            "tokens_entrada": "",
+            "tokens_saida": "",
+            "modelo": "={{ $('Normalizar').first().json.modelo }}",
+            "prompt_versao": "={{ $json.prompt_versao }}",
+            "erro": "={{ $json.erro }}",
+            "execution_id": "={{ $execution.id }}",
+            "workflow": "={{ $workflow.name }}",
+            "message_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "agente",
+              "displayName": "agente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tenant",
+              "displayName": "tenant",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "cliente_id",
+              "displayName": "cliente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "direcao",
+              "displayName": "direcao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mensagem",
+              "displayName": "mensagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "ferramenta_chamada",
+              "displayName": "ferramenta_chamada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tokens_entrada",
+              "displayName": "tokens_entrada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "tokens_saida",
+              "displayName": "tokens_saida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "modelo",
+              "displayName": "modelo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "prompt_versao",
+              "displayName": "prompt_versao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "erro",
+              "displayName": "erro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "message_id",
+              "displayName": "message_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "id": "815ccff0-d49d-4907-b05d-7d3ddbb2bb63",
+      "name": "Log Saída",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2550,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Webhook Evolution": {
+      "main": [
+        [
+          {
+            "node": "Constantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Constantes": {
+      "main": [
+        [
+          {
+            "node": "Normalizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar": {
+      "main": [
+        [
+          {
+            "node": "Atender?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atender?": {
+      "main": [
+        [
+          {
+            "node": "Log Entrada",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Carregar Contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Carregar Contexto": {
+      "main": [
+        [
+          {
+            "node": "Carregar Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Carregar Prompt": {
+      "main": [
+        [
+          {
+            "node": "Montar Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Prompt": {
+      "main": [
+        [
+          {
+            "node": "Teka — Agente",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teka — Agente": {
+      "main": [
+        [
+          {
+            "node": "Preparar Saída",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Saída": {
+      "main": [
+        [
+          {
+            "node": "Enviar Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falha": {
+      "main": [
+        [
+          {
+            "node": "Enviar Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Resposta": {
+      "main": [
+        [
+          {
+            "node": "Resultado do Envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado do Envio": {
+      "main": [
+        [
+          {
+            "node": "Log Saída",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Teka — Agente",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memória Redis": {
+      "ai_memory": [
+        [
+          {
+            "node": "Teka — Agente",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "cadastrar_cliente": {
+      "ai_tool": [
+        [
+          {
+            "node": "Teka — Agente",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "atualizar_cliente": {
+      "ai_tool": [
+        [
+          {
+            "node": "Teka — Agente",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "verificar_disponibilidade": {
+      "ai_tool": [
+        [
+          {
+            "node": "Teka — Agente",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "notificar_proprietaria": {
+      "ai_tool": [
+        [
+          {
+            "node": "Teka — Agente",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "errorWorkflow": "ID_WF_CORE_ERROS"
+  },
+  "pinData": {},
+  "tags": []
+}
